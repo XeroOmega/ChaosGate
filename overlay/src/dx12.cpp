@@ -1,5 +1,6 @@
 #include "dx12.h"
 #include "shaderpatch.h"
+#include "hudlayout.h"
 #include "ultrawide.h"
 
 #include <d3dcompiler.h>

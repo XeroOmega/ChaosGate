@@ -102,6 +102,7 @@ internal static partial class PluginManager
     // Brings overlay.ini [ultrawide] enabled in line with the requests; returns whether ultrawide will be on at the next start.
     public static bool SyncUltrawide()
     {
+        SyncSmoothFields();
         var owner = State.Ultrawide.FirstOrDefault(CountsForUltrawide);
         var wanted = owner != null;
         if (owner != null)

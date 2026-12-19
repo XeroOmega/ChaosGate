@@ -22,6 +22,7 @@
 #include "post.h"
 #include "host.h"
 #include "textures.h"
+#include "hudlayout.h"
 #include "ultrawide.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -443,8 +444,15 @@ LRESULT CALLBACK HookWndProc(HWND h, UINT m, WPARAM w, LPARAM l)
     }
     if (block)
         return m == WM_INPUT ? DefWindowProcW(h, m, w, l) : 0;
-    if (LPARAM moveTo = 0; ultrawide::RouteChatMouse(h, m, w, l, moveTo) && m != WM_MOUSEMOVE)
-        CallWindowProcW(orig, h, WM_MOUSEMOVE, m == WM_MOUSEWHEEL ? GET_KEYSTATE_WPARAM(w) : w, moveTo);
+    // HUD layout first takes a moved group back to where the HUD put it, then ultrawide takes chat to the game's place.
+    LPARAM moveTo = 0, wideTo = 0;
+    bool routed = hudlayout::RouteMouse(h, m, w, l, moveTo);
+    if (ultrawide::RouteChatMouse(h, m, w, l, wideTo)) {
+        routed = true;
+        moveTo = wideTo;
+    }
+    if (routed && m != WM_MOUSEMOVE)
+        CallWindowProcW(orig, h, WM_MOUSEMOVE, (m == WM_MOUSEWHEEL || m == WM_MOUSEHWHEEL) ? GET_KEYSTATE_WPARAM(w) : w, moveTo);
     return CallWindowProcW(orig, h, m, w, l);
 }
 

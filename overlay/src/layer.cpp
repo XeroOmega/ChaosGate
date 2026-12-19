@@ -21,6 +21,7 @@
 #include "renderer.h"
 #include "texswap.h"
 #include "shaderpatch.h"
+#include "hudlayout.h"
 #include "ultrawide.h"
 
 namespace {
@@ -816,6 +817,7 @@ VKAPI_ATTR VkResult VKAPI_CALL CG_BeginCommandBuffer(VkCommandBuffer cmd, const 
     if (!d)
         return VK_ERROR_INITIALIZATION_FAILED;
     cg::ultrawide::HudReset(cmd);
+    cg::hudlayout::Reset(cmd);
     const auto next = d->nextBegin.load(std::memory_order_relaxed);
     return (next ? next : d->BeginCommandBuffer)(cmd, info);
 }
@@ -826,6 +828,7 @@ VKAPI_ATTR VkResult VKAPI_CALL CG_EndCommandBuffer(VkCommandBuffer cmd)
     if (!d)
         return VK_ERROR_INITIALIZATION_FAILED;
     cg::ultrawide::HudReset(cmd);
+    cg::hudlayout::Reset(cmd);
     const auto next = d->nextEnd.load(std::memory_order_relaxed);
     return (next ? next : d->EndCommandBuffer)(cmd);
 }
@@ -836,8 +839,22 @@ VKAPI_ATTR void VKAPI_CALL CG_CmdSetViewport(VkCommandBuffer cmd, uint32_t first
     DeviceData* d = RecordDevice(Key(cmd));
     if (!d)
         return;
-    if (first == 0 && count && viewports)
+    if (cg::ultrawide::Enabled() && first == 0 && count && viewports)
         cg::ultrawide::HudViewport(cmd, count == 1 && IsHudViewport(viewports[0]));
+    if (cg::ultrawide::Enabled() && cg::ultrawide::Armed(cg::ultrawide::Vk)) {
+        if (first == 0)
+            cg::hudlayout::UltrawideViewportSet(cmd);
+    } else if (first == 0 && count == 1 && viewports) {
+        const VkViewport& v = viewports[0];
+        cg::hudlayout::Viewport moved;
+        if (cg::hudlayout::OnViewport(cmd, {v.x, v.y, v.width, v.height, v.minDepth, v.maxDepth}, IsHudViewport(v), moved)) {
+            const VkViewport out{moved.x, moved.y, moved.width, moved.height, moved.minDepth, moved.maxDepth};
+            d->CmdSetViewport(cmd, 0, 1, &out);
+            return;
+        }
+    } else if (first == 0) {
+        cg::hudlayout::Reset(cmd);
+    }
     d->CmdSetViewport(cmd, first, count, viewports);
 }
 
@@ -846,22 +863,59 @@ VKAPI_ATTR void VKAPI_CALL CG_CmdSetScissor(VkCommandBuffer cmd, uint32_t first,
     DeviceData* d = RecordDevice(Key(cmd));
     if (!d)
         return;
-    cg::ultrawide::HudScissor hud;
-    if (first == 0 && count == 1 && rects &&
-        cg::ultrawide::Scissor(cg::ultrawide::Vk, cmd, rects->offset.x, rects->offset.y,
-                               rects->offset.x + int32_t(rects->extent.width),
-                               rects->offset.y + int32_t(rects->extent.height), hud)) {
-        if (hud.setViewport) {
-            const VkViewport viewport{hud.viewportX, 3584, 4096, -3584, 0, 1};
-            d->CmdSetViewport(cmd, 0, 1, &viewport);
+    if (!cg::ultrawide::Enabled() || !cg::ultrawide::Armed(cg::ultrawide::Vk)) {
+        cg::hudlayout::ScissorOut moved;
+        if (first == 0 && count == 1 && rects &&
+            cg::hudlayout::OnScissor(cmd, rects->offset.x, rects->offset.y, rects->offset.x + int32_t(rects->extent.width),
+                                     rects->offset.y + int32_t(rects->extent.height), moved)) {
+            if (moved.setViewport) {
+                const VkViewport viewport{moved.viewport.x, moved.viewport.y, moved.viewport.width, moved.viewport.height,
+                                          moved.viewport.minDepth, moved.viewport.maxDepth};
+                d->CmdSetViewport(cmd, 0, 1, &viewport);
+            }
+            if (moved.remap) {
+                const VkRect2D rect{{moved.left, moved.top},
+                                    {uint32_t(moved.right - moved.left), uint32_t(moved.bottom - moved.top)}};
+                d->CmdSetScissor(cmd, 0, 1, &rect);
+                return;
+            }
         }
-        if (hud.remap) {
-            VkRect2D rect = *rects;
-            rect.offset.x = hud.left;
-            rect.extent.width = uint32_t(hud.right - hud.left);
-            d->CmdSetScissor(cmd, 0, 1, &rect);
-            return;
-        }
+        d->CmdSetScissor(cmd, first, count, rects);
+        return;
+    }
+    if (!(first == 0 && count == 1 && rects)) {
+        d->CmdSetScissor(cmd, first, count, rects);
+        return;
+    }
+    const int32_t left = rects->offset.x, top = rects->offset.y;
+    const int32_t right = left + int32_t(rects->extent.width), bottom = top + int32_t(rects->extent.height);
+    cg::ultrawide::HudScissor hud{};
+    if (!cg::ultrawide::Scissor(cg::ultrawide::Vk, cmd, left, top, right, bottom, hud))
+        hud = {};
+    // HUD layout moves groups from where ultrawide put them.
+    cg::hudlayout::ScissorOut moved;
+    const cg::hudlayout::UltrawideIn uw{hud.setViewport, hud.remap, hud.left, hud.right};
+    if (!cg::hudlayout::OnUltrawideScissor(cg::ultrawide::Vk, cmd, left, top, right, bottom, uw, 3584, -3584, moved))
+        moved = {};
+    if (moved.setViewport) {
+        const VkViewport viewport{moved.viewport.x, moved.viewport.y, moved.viewport.width, moved.viewport.height,
+                                  moved.viewport.minDepth, moved.viewport.maxDepth};
+        d->CmdSetViewport(cmd, 0, 1, &viewport);
+    } else if (hud.setViewport) {
+        const VkViewport viewport{hud.viewportX, 3584, 4096, -3584, 0, 1};
+        d->CmdSetViewport(cmd, 0, 1, &viewport);
+    }
+    if (moved.remap) {
+        const VkRect2D rect{{moved.left, moved.top}, {uint32_t(moved.right - moved.left), uint32_t(moved.bottom - moved.top)}};
+        d->CmdSetScissor(cmd, 0, 1, &rect);
+        return;
+    }
+    if (hud.remap) {
+        VkRect2D rect = *rects;
+        rect.offset.x = hud.left;
+        rect.extent.width = uint32_t(hud.right - hud.left);
+        d->CmdSetScissor(cmd, 0, 1, &rect);
+        return;
     }
     d->CmdSetScissor(cmd, first, count, rects);
 }
@@ -902,7 +956,9 @@ PFN_vkVoidFunction DeviceHook(const char* name)
     if (cg::shaderpatch::VkWanted()) {
         CG_HOOK(CreateShaderModule)
     }
-    if (cg::ultrawide::Enabled()) {
+    if (cg::ultrawide::Enabled() || cg::hudlayout::Enabled()) {
+        if (!cg::ultrawide::Enabled() && !strcmp(name, "vkCmdSetScissor"))
+            cg::hudlayout::HooksInstalled();
         CG_HOOK(BeginCommandBuffer)
         CG_HOOK(EndCommandBuffer)
         CG_HOOK(CmdSetViewport)

@@ -4,6 +4,7 @@
 #include <string>
 
 #include "log.h"
+#include "smoothfields.h"
 #include "ultrawide.h"
 
 namespace cg::shaderpatch {
@@ -15,6 +16,8 @@ const std::vector<VkPatch>& VkList()
         std::vector<VkPatch> l;
         try {
             ultrawide::AddVkPatches(l);
+            // Last: it replaces the GS fragment shader whole, Ultrawide's scene remap included.
+            smoothfields::AddVkPatches(l);
         } catch (...) {
             l.clear();
         }

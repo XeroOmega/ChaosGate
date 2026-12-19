@@ -87,6 +87,8 @@ internal static unsafe class Host
                 continue;
             }
             Native.Api->UiCheckpoint();
+            fixed (byte* owner = HudLayout.OwnerKey(e.InternalName))
+                Native.Api->UiPanelsBegin(owner);
             Exception? error = null;
             var bytes = Perf.Bytes;
             firstDraw |= e.TimeFirstDraw;
@@ -110,6 +112,7 @@ internal static unsafe class Host
             if (hidden)
                 Native.Api->UiSuppress(0);
             var unbalanced = Native.Api->UiRecover() != 0;
+            Native.Api->UiPanelsEnd();
             Ui.ResetDisabled();
             Ui.ResetWindows(0);
             if (error != null)

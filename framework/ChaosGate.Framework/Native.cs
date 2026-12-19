@@ -186,6 +186,65 @@ internal unsafe struct NativeApi
     public delegate* unmanaged<byte*, uint, byte> PostFilterMessage;
     public delegate* unmanaged<void> UiOwnWindow;
     public delegate* unmanaged[SuppressGCTransition]<byte> UltrawideState;
+
+    public delegate* unmanaged[SuppressGCTransition]<byte> HudLayoutState;
+    public delegate* unmanaged<NativeHudGroup*, uint, uint, byte> HudLayoutSet;
+    public delegate* unmanaged[SuppressGCTransition]<uint> HudLayoutSeenGroups;
+    public delegate* unmanaged<NativeHudSeen*, uint, uint> HudLayoutSeenClips;
+
+    public delegate* unmanaged<byte*, void> UiPanelsBegin;
+    public delegate* unmanaged<void> UiPanelsEnd;
+    public delegate* unmanaged<NativePanelMove*, uint, uint, byte> UiPanelsSet;
+    public delegate* unmanaged<NativePanel*, uint, uint> UiPanelsSeen;
+    public delegate* unmanaged<NativeHudInfo*, uint, byte> HudLayoutInfo;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct NativeHudInfo
+{
+    public byte Ultrawide, R0, R1, R2;
+    public float AreaX, AreaY, AreaWidth, AreaHeight;
+    public fixed float Stock[24 * 4];
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct NativePanelMove
+{
+    public fixed byte Key[128];
+    public float OffsetX, OffsetY, Scale;
+    public uint Flags;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct NativePanel
+{
+    public fixed byte Key[128];
+    public Vec2 Pos, Size, Anchor;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct NativeHudRule
+{
+    public int MinLeft, MaxLeft, MinTop, MaxTop, MinRight, MaxRight, MinBottom, MaxBottom;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct NativeHudGroup
+{
+    public const int MaxRules = 16;
+    public float OffsetX, OffsetY, Scale;
+    public uint Flags;
+    public int Left, Top, Right, Bottom;
+    public uint RuleCount;
+    public fixed int Rules[MaxRules * 8];
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct NativeHudSeen
+{
+    public int Left, Top, Right, Bottom;
+    public uint Hits;
+    public int Group;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -264,9 +323,9 @@ internal struct Vec4
 internal static unsafe class Native
 {
 #if CHAOSGATE_EXT
-    public const uint ApiVersion = 32;
+    public const uint ApiVersion = 33;
 #else
-    public const uint ApiVersion = 31;
+    public const uint ApiVersion = 32;
 #endif
     public static NativeApi* Api;
     private static string? _clientVersion;

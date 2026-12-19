@@ -6,9 +6,9 @@
 namespace cg::api {
 
 #ifdef CG_EXT
-constexpr uint32_t kApiVersion = 32;
+constexpr uint32_t kApiVersion = 33;
 #else
-constexpr uint32_t kApiVersion = 31;
+constexpr uint32_t kApiVersion = 32;
 #endif
 
 constexpr int32_t kMaxPolyPoints = 1024;
@@ -58,6 +58,25 @@ struct PostFilterParams {
     uint32_t area, overlay;
     const char* params;
 };
+
+// Mirror hudlayout::Rule, hudlayout::Group and hudlayout::Seen (HUD units of the client's 4096x3584 HUD target).
+struct HudRule { int32_t minLeft, maxLeft, minTop, maxTop, minRight, maxRight, minBottom, maxBottom; };
+struct HudGroup {
+    float offsetX, offsetY, scale;
+    uint32_t flags;
+    int32_t left, top, right, bottom;
+    uint32_t ruleCount;
+    HudRule rules[16];
+};
+struct HudSeen { int32_t left, top, right, bottom; uint32_t hits; int32_t group; };
+
+// Panel layout: a plugin window (or a plugin's foreground drawing, window "#overlay") is keyed "<plugin>/<window>".
+struct UiPanelMove { char key[128]; float offsetX, offsetY, scale; uint32_t flags; };
+// A panel drawn in the last frame, at the place its plugin drew it (game-window coordinates): the bounds of what it
+// drew, and the point it scales around (its window's top-left).
+struct UiPanel { char key[128]; Vec2 pos, size, anchor; };
+// Mirrors hudlayout::Info.
+struct HudInfo { uint8_t ultrawide, reserved[3]; float areaX, areaY, areaWidth, areaHeight; float stock[24][4]; };
 
 struct StyleParams {
     float alpha, windowRounding, childRounding, frameRounding, popupRounding, scrollbarRounding, grabRounding, tabRounding;
@@ -297,6 +316,25 @@ struct NativeApi {
     void (*uiOwnWindow)();
     // Values of ultrawide::State.
     uint8_t (*ultrawideState)();
+
+    // HUD layout (hudlayout.h). state: 0 off in overlay.ini, 1 ready, 2 off while ultrawide is on, 3 hooks not installed
+    // yet. set replaces the layout (count 0 clears), 0 when refused. seenGroups: bit i when group i was drawn in the last
+    // half second. seenClips copies HUD clips drawn in the last second, most drawn first, and keeps clip discovery on
+    // for three seconds.
+    uint8_t (*hudLayoutState)();
+    uint8_t (*hudLayoutSet)(const HudGroup* groups, uint32_t count, uint32_t size);
+    uint32_t (*hudLayoutSeenGroups)();
+    uint32_t (*hudLayoutSeenClips)(HudSeen* out, uint32_t max);
+
+    // Panel layout. uiPanelsBegin(owner) before a plugin's Draw and uiPanelsEnd() after it (after uiRecover): the
+    // windows it began and what it drew on the foreground list are moved and scaled by the matching uiPanelMove. flags
+    // bit 1 hides the panel. uiPanelsSet replaces the moves; uiPanelsSeen copies the panels drawn last frame.
+    void (*uiPanelsBegin)(const char* owner);
+    void (*uiPanelsEnd)();
+    uint8_t (*uiPanelsSet)(const UiPanelMove* moves, uint32_t count, uint32_t size);
+    uint32_t (*uiPanelsSeen)(UiPanel* out, uint32_t max);
+    // Where the HUD target lies in the window and where each group sits in the stock HUD (render thread).
+    uint8_t (*hudLayoutInfo)(HudInfo* out, uint32_t size);
 };
 
 // Filled in by the framework's Initialize.

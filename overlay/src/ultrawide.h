@@ -32,6 +32,9 @@ uint8_t AspectFromSettings(const char* text, size_t size);
 uint8_t AspectFromCommandLine(const wchar_t* line);
 
 void AddVkPatches(std::vector<shaderpatch::VkPatch>& list);
+// Shader creation: the X scale the Vulkan scene copy patch uses for frame-shaped textures (u * k + (1 - k) / 2), or
+// false when that patch is not made. For modules that replace the scene copy shader whole.
+bool VkSceneRemap(float& k);
 void AddDxPatches(std::vector<shaderpatch::DxPatch>& list);
 
 // HUD tracking on the recording thread; list is a VkCommandBuffer or ID3D12GraphicsCommandList.
@@ -46,6 +49,12 @@ struct HudScissor {
 };
 // Rect in the HUD's 4096x3584 space. Returns false when nothing changes.
 bool Scissor(Backend b, const void* list, int32_t left, int32_t top, int32_t right, int32_t bottom, HudScissor& out);
+
+// Recording thread: true while list is drawing the HUD; sign is the side the last clip went to (-1 left, 0 centre,
+// 1 right). For HUD layout, which moves groups on top of these moves.
+bool HudSide(const void* list, int& sign);
+// Any thread: the HUD geometry while armed (world X scale k, half the unused HUD width in HUD units).
+bool HudGeometry(Backend b, float& k, double& hudOffset);
 
 // Present thread: makes the chat controls seen this frame current for mouse routing.
 void PublishChat(Backend b);

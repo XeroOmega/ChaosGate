@@ -2,12 +2,17 @@
 
 #include <cmath>
 #include <cstddef>
+#include <algorithm>
+#include <cfloat>
+#include <cstdio>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #include "codewrite.h"
 #include "crt.h"
 #include "graphics.h"
+#include "hudlayout.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "log.h"
@@ -47,6 +52,205 @@ void UiSuppress(uint8_t on)
     g_scratch->_SetPixelDensity(vp->FramebufferScale.x);
     g_scratch->PushTexture(ImGui::GetIO().Fonts->TexRef);
     g_scratch->PushClipRect(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), false);
+}
+
+// Panel layout (api.h). Render thread only, like every ImGui call.
+struct PanelMove {
+    std::string key;
+    float x, y, scale;
+    bool hidden;
+};
+std::vector<PanelMove> g_panelMoves;
+std::vector<UiPanel> g_panelsDrawing, g_panelsSeen;
+int g_panelsFrame = -1;
+bool g_panelCall = false;
+std::string g_panelOwner;
+std::vector<ImGuiWindow*> g_panelWindows;
+int g_panelFgVtx = 0;
+// Foreground drawing of the call, in runs by the window that was current while it was drawn: drawing a plugin does
+// with foreground on inside its window's Begin/End belongs to that window.
+struct FgRun {
+    int start;
+    ImGuiWindow* window;
+};
+std::vector<FgRun> g_panelRuns;
+
+ImDrawList* Fg() { return ImGui::GetForegroundDrawList(ImGui::GetMainViewport()); }
+
+void PanelRun()
+{
+    if (!g_panelCall)
+        return;
+    ImGuiWindow* w = GImGui->CurrentWindow;
+    g_panelRuns.push_back({Fg()->VtxBuffer.Size, w ? w->RootWindow : nullptr});
+}
+
+void PanelBegan(ImGuiWindow* w)
+{
+    if (!g_panelCall || !w || g_suppress)
+        return;
+    PanelRun();
+    for (ImGuiWindow* seen : g_panelWindows)
+        if (seen == w)
+            return;
+    g_panelWindows.push_back(w);
+}
+
+const PanelMove* FindMove(const std::string& key)
+{
+    for (const PanelMove& m : g_panelMoves)
+        if (m.key == key)
+            return &m;
+    return nullptr;
+}
+
+void MoveVertices(ImDrawList* list, int from, int to, ImVec2 anchor, const PanelMove& m)
+{
+    for (int i = from; i < to; ++i) {
+        ImVec2& p = list->VtxBuffer.Data[i].pos;
+        p.x = anchor.x + (p.x - anchor.x) * m.scale + m.x;
+        p.y = anchor.y + (p.y - anchor.y) * m.scale + m.y;
+        if (m.hidden)
+            list->VtxBuffer.Data[i].col = 0;
+    }
+}
+
+void Note(const std::string& key, ImVec2 pos, ImVec2 size, ImVec2 anchor)
+{
+    UiPanel p{};
+    snprintf(p.key, sizeof(p.key), "%s", key.c_str());
+    const ImVec2 o = ImGui::GetMainViewport()->Pos;
+    p.pos = {pos.x - o.x, pos.y - o.y};
+    p.size = {size.x, size.y};
+    p.anchor = {anchor.x - o.x, anchor.y - o.y};
+    g_panelsDrawing.push_back(p);
+}
+
+struct Bounds {
+    ImVec2 lo{FLT_MAX, FLT_MAX}, hi{-FLT_MAX, -FLT_MAX};
+    bool Empty() const { return lo.x > hi.x; }
+    // Visible vertices only: windows without a background still lay down invisible ones.
+    void Add(const ImDrawList* list, int from, int to)
+    {
+        for (int i = from; i < to; ++i) {
+            const ImDrawVert& v = list->VtxBuffer.Data[i];
+            if ((v.col & IM_COL32_A_MASK) == 0)
+                continue;
+            lo = ImVec2(ImMin(lo.x, v.pos.x), ImMin(lo.y, v.pos.y));
+            hi = ImVec2(ImMax(hi.x, v.pos.x), ImMax(hi.y, v.pos.y));
+        }
+    }
+};
+
+void UiPanelsBegin(const char* owner)
+{
+    const int frame = ImGui::GetFrameCount();
+    if (frame != g_panelsFrame) {
+        g_panelsSeen.swap(g_panelsDrawing);
+        g_panelsDrawing.clear();
+        g_panelsFrame = frame;
+    }
+    g_panelCall = owner && *owner;
+    g_panelOwner = g_panelCall ? owner : "";
+    g_panelWindows.clear();
+    g_panelRuns.clear();
+    g_panelFgVtx = Fg()->VtxBuffer.Size;
+    PanelRun();
+}
+
+void UiPanelsEnd()
+{
+    if (!g_panelCall)
+        return;
+    PanelRun();
+    g_panelCall = false;
+    if (g_suppress)
+        return;
+    ImGuiContext& g = *GImGui;
+    ImDrawList* fg = Fg();
+    const int fgEnd = fg->VtxBuffer.Size;
+    // Foreground runs of a window that is not one of this call's windows are loose drawing.
+    auto ownerOf = [](ImGuiWindow* w) -> ImGuiWindow* {
+        for (ImGuiWindow* seen : g_panelWindows)
+            if (seen == w && !(w->Flags & ImGuiWindowFlags_ChildWindow))
+                return w;
+        return nullptr;
+    };
+    auto runEnd = [&](size_t i) { return i + 1 < g_panelRuns.size() ? g_panelRuns[i + 1].start : fgEnd; };
+    for (ImGuiWindow* w : g_panelWindows) {
+        if (w->Hidden || w->LastFrameActive != g.FrameCount || (w->Flags & ImGuiWindowFlags_ChildWindow))
+            continue;
+        const std::string key = g_panelOwner + "/" + w->Name;
+        const PanelMove* m = FindMove(key);
+        const ImVec2 anchor = w->Pos;
+        Bounds b;
+        for (ImGuiWindow* c : g.Windows) {
+            if (c->RootWindow != w || c->LastFrameActive != g.FrameCount || c->Hidden)
+                continue;
+            ImDrawList* list = c->DrawList;
+            b.Add(list, 0, list->VtxBuffer.Size);
+            if (!m)
+                continue;
+            MoveVertices(list, 0, list->VtxBuffer.Size, anchor, *m);
+            for (ImDrawCmd& cmd : list->CmdBuffer) {
+                ImVec4& r = cmd.ClipRect;
+                r = ImVec4(anchor.x + (r.x - anchor.x) * m->scale + m->x, anchor.y + (r.y - anchor.y) * m->scale + m->y,
+                           anchor.x + (r.z - anchor.x) * m->scale + m->x, anchor.y + (r.w - anchor.y) * m->scale + m->y);
+            }
+        }
+        for (size_t i = 0; i < g_panelRuns.size(); ++i) {
+            if (ownerOf(g_panelRuns[i].window) != w)
+                continue;
+            const int from = std::max(g_panelRuns[i].start, g_panelFgVtx), to = runEnd(i);
+            b.Add(fg, from, to);
+            if (m)
+                MoveVertices(fg, from, to, anchor, *m);
+        }
+        // A window that draws nothing visible (an input area, a hidden panel) gets no box.
+        if (!b.Empty())
+            Note(key, b.lo, ImVec2(b.hi.x - b.lo.x, b.hi.y - b.lo.y), anchor);
+    }
+    // Loose foreground drawing of this call. Its clip rects are the whole viewport, and a command may be shared with
+    // drawing before the call, so only the vertices move.
+    Bounds loose;
+    for (size_t i = 0; i < g_panelRuns.size(); ++i)
+        if (!ownerOf(g_panelRuns[i].window))
+            loose.Add(fg, std::max(g_panelRuns[i].start, g_panelFgVtx), runEnd(i));
+    if (!loose.Empty()) {
+        const std::string key = g_panelOwner + "/#overlay";
+        Note(key, loose.lo, ImVec2(loose.hi.x - loose.lo.x, loose.hi.y - loose.lo.y), loose.lo);
+        if (const PanelMove* m = FindMove(key))
+            for (size_t i = 0; i < g_panelRuns.size(); ++i)
+                if (!ownerOf(g_panelRuns[i].window))
+                    MoveVertices(fg, std::max(g_panelRuns[i].start, g_panelFgVtx), runEnd(i), loose.lo, *m);
+    }
+    g_panelWindows.clear();
+    g_panelRuns.clear();
+}
+
+static_assert(sizeof(UiPanelMove) == 144 && sizeof(UiPanel) == 152 && sizeof(HudInfo) == 404);
+uint8_t UiPanelsSet(const UiPanelMove* moves, uint32_t count, uint32_t size)
+{
+    if (size != sizeof(UiPanelMove) || count > 256 || (count && !moves))
+        return 0;
+    std::vector<PanelMove> next;
+    for (uint32_t i = 0; i < count; ++i) {
+        const UiPanelMove& m = moves[i];
+        if (!(m.scale >= 0.25f && m.scale <= 4.0f) || !std::isfinite(m.offsetX) || !std::isfinite(m.offsetY))
+            return 0;
+        next.push_back({std::string(m.key, strnlen(m.key, sizeof(m.key))), m.offsetX, m.offsetY, m.scale, (m.flags & 2) != 0});
+    }
+    g_panelMoves.swap(next);
+    return 1;
+}
+
+uint32_t UiPanelsSeen(UiPanel* out, uint32_t max)
+{
+    const auto& list = g_panelsFrame == ImGui::GetFrameCount() ? g_panelsSeen : g_panelsDrawing;
+    const uint32_t n = std::min<uint32_t>(max, uint32_t(list.size()));
+    for (uint32_t i = 0; i < n && out; ++i)
+        out[i] = list[i];
+    return out ? n : 0;
 }
 
 // Hidden after Begin: items are still submitted and Render skips the window. Input is cut in overlay.cpp.
@@ -159,9 +363,14 @@ uint8_t Begin(const char* n, uint8_t* open, int32_t f)
     const bool r = ImGui::Begin(n, o.get(), f);
     if (g_suppress)
         ImGui::GetCurrentWindow()->Hidden = true;
+    PanelBegan(ImGui::GetCurrentWindow());
     return r;
 }
-void End() { ImGui::End(); }
+void End()
+{
+    ImGui::End();
+    PanelRun();
+}
 uint8_t BeginChild(const char* id, Vec2 s, int32_t cf, int32_t wf)
 {
     const bool r = ImGui::BeginChild(id, V(s), cf, wf);
@@ -169,7 +378,11 @@ uint8_t BeginChild(const char* id, Vec2 s, int32_t cf, int32_t wf)
         ImGui::GetCurrentWindow()->Hidden = true;
     return r;
 }
-void EndChild() { ImGui::EndChild(); }
+void EndChild()
+{
+    ImGui::EndChild();
+    PanelRun();
+}
 void SetNextWindowPos(Vec2 p, int32_t c) { ImGui::SetNextWindowPos(P(p), c); }
 void SetNextWindowSize(Vec2 s, int32_t c) { ImGui::SetNextWindowSize(V(s), c); }
 void SetNextWindowSizeConstraints(Vec2 a, Vec2 b) { ImGui::SetNextWindowSizeConstraints(V(a), V(b)); }
@@ -422,6 +635,30 @@ uint8_t PostFilterStatus() { return post::Status(); }
 uint8_t PostFilterMessage(char* out, uint32_t size) { return post::PresetMessage(out, size); }
 void UiOwnWindow() { overlay::MarkOwnWindow(); }
 
+static_assert(sizeof(HudRule) == sizeof(hudlayout::Rule) && sizeof(HudGroup) == sizeof(hudlayout::Group) &&
+              sizeof(HudSeen) == sizeof(hudlayout::Seen) && sizeof(HudGroup) == 548);
+uint8_t HudLayoutSet(const HudGroup* groups, uint32_t count, uint32_t size)
+{
+    if (size != sizeof(HudGroup))
+        return 0;
+    return hudlayout::Set(reinterpret_cast<const hudlayout::Group*>(groups), count);
+}
+static_assert(sizeof(HudInfo) == sizeof(hudlayout::Info));
+uint8_t HudLayoutInfo(HudInfo* out, uint32_t size)
+{
+    if (!out || size != sizeof(HudInfo))
+        return 0;
+    hudlayout::Info info;
+    const ImVec2 d = ImGui::GetIO().DisplaySize;
+    hudlayout::GetInfo(info, d.x, d.y);
+    memcpy(out, &info, sizeof(info));
+    return 1;
+}
+uint32_t HudLayoutSeenClips(HudSeen* out, uint32_t max)
+{
+    return hudlayout::SeenClips(reinterpret_cast<hudlayout::Seen*>(out), max);
+}
+
 // ImGui's fringe points outward only for clockwise screen order (positive shoelace area with y down).
 void DrawPolygon(int32_t l, const Vec2* p, int32_t n, Vec4 col)
 {
@@ -584,6 +821,9 @@ const NativeApi kTable = {
     PostFilterMessage,
     UiOwnWindow,
     ultrawide::State,
+    hudlayout::State, HudLayoutSet, hudlayout::SeenGroups, HudLayoutSeenClips,
+    UiPanelsBegin, UiPanelsEnd, UiPanelsSet, UiPanelsSeen,
+    HudLayoutInfo,
 };
 
 } // namespace
