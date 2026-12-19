@@ -1,0 +1,15 @@
+{
+  "InternalName": "HudEditor",
+  "Name": "HUD Layout Editor",
+  "Author": "Xero",
+  "Version": "1.4.1",
+  "Description": "Move, resize and hide each part of the game's HUD (chat, minimap, party status, prompts) and the windows of other plugins such as Custom HUD, Area Map and Ping. Turn on Edit layout in its settings, then drag a box to move it, drag a corner to resize it, or scroll over it. Lock any box so it stays put, even in edit mode, and bring back game HUD parts and menus that the editor or another plugin hides.",
+  "Changelog": "1.4.1: the HUD report moved to the separate Mod Tools plugin, so the editor has no diagnostics of its own.\n1.4.0: lock any game HUD piece or plugin window (toolbar or list): it can't be dragged, resized or reset, even in edit mode, and the lock is saved. New \"Show hidden game parts and menus\" list: unhide any piece hidden in the editor, and show again the game's chat, prompts or main menu that UI Suite or UI Menu hide. New HudEditorLink.cs helper so other plugins get moving, resizing, hiding and locking in a few lines.\n1.3.2: works with UI Suite 1.0: it counts as the chat, status and prompt replacer for each part that is on, and saved places of Skill Bar, Chatbox Replacer, Status Effects Layout and the old UI Suite menu move to their new names (UiSuite, UiMenu).\n1.3.1: a plugin window that places itself (Skill Bar, Chatbox Replacer) is no longer moved twice when that plugin starts after the editor.\n1.3.0: save and load layout presets; hidden game HUD pieces show again while the plugin that replaces them is off; pieces moved off the picture come back; HUD report for adding game HUD pieces.\n1.2.0: works with Fragment Ultrawide; boxes fit what Custom HUD, Area Map and other plugins really draw; no more screen-wide box.\n1.1.1: the edit mode key is now Ctrl+F7.\n1.1.0: plugin windows that place themselves (such as Chatbox Replacer) move, resize and stay clickable.\n1.0.0: first version.",
+  "Assembly": "HudEditor.dll",
+  "Tags": [
+    "hud",
+    "ui",
+    "layout"
+  ],
+  "ApiLevel": 23
+}
