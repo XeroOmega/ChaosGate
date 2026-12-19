@@ -1,0 +1,11 @@
+{
+  "InternalName": "SmoothFields",
+  "Name": "Smooth Fields",
+  "Author": "Xero",
+  "Version": "1.2.0",
+  "Description": "Smooths the blurred distance in fields, or turns the blur off for sharp far terrain. The game's low-resolution copy of the picture is averaged instead of point-sampled, so trees, rocks and shadows stop showing blocky, flickering edges against it. Vulkan only. Restart the game after turning it on or off.",
+  "Changelog": "1.2.0: Softness 0 (sharp) turns the distance blur off. 1.1.0: Softness and Quality settings. 1.0.0: first version.",
+  "Assembly": "SmoothFields.dll",
+  "Tags": ["graphics"],
+  "ApiLevel": 24
+}

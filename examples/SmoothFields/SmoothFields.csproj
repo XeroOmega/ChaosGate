@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PlatformTarget>x64</PlatformTarget>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Version>1.2.0</Version>
+    <RootNamespace>SmoothFields</RootNamespace>
+    <AssemblyName>SmoothFields</AssemblyName>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\framework\ChaosGate.Framework\ChaosGate.Framework.csproj" Private="false" ExcludeAssets="runtime" />
+    <None Include="plugin.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- dotnet build -p:ChaosGateData=<ChaosGate data folder> copies the plugin into data\plugins, where hot reload picks it up. -->
+  <Target Name="DeployToChaosGate" AfterTargets="Build" Condition="'$(ChaosGateData)' != ''">
+    <ItemGroup>
+      <PluginFiles Include="$(OutDir)$(AssemblyName).dll;$(OutDir)plugin.json" />
+    </ItemGroup>
+    <Copy SourceFiles="@(PluginFiles)" DestinationFolder="$(ChaosGateData)\plugins\$(AssemblyName)" SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>
