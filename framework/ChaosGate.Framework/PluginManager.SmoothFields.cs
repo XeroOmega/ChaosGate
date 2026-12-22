@@ -45,8 +45,9 @@ internal static partial class PluginManager
         return SyncSmoothFields();
     }
 
-    public static string? SmoothFieldsRestart(PluginEntry e)
+    public static unsafe string? SmoothFieldsRestart(PluginEntry e)
     {
+        if (Native.Api != null && Native.Api->SmoothFieldsSet != null) return null;
         if (e.Installed == null || _sfNext == _sfNow)
             return null;
         var requested = State.SmoothFields.Contains(e.InternalName, StringComparer.OrdinalIgnoreCase);
@@ -56,11 +57,12 @@ internal static partial class PluginManager
     }
 
     // Brings overlay.ini [smoothfields] enabled in line with the requests; returns whether it will be on at the next start.
-    public static bool SyncSmoothFields()
+    public static unsafe bool SyncSmoothFields()
     {
         var wanted = State.SmoothFields.Any(CountsForUltrawide);
         try
         {
+            if (Native.Api != null && Native.Api->SmoothFieldsSet != null) Native.Api->SmoothFieldsSet(wanted ? (byte)1 : (byte)0, 4, 1.0f);
             var changed = OverlayIni.SyncSmoothFields(OverlayIniPath, wanted);
             if (changed || (_sfKnown ? wanted != _sfNext : wanted))
                 Host.Log($"smooth fields {(wanted ? "on" : "off")} from the next game start");
@@ -89,7 +91,7 @@ internal static partial class OverlayIni
     public static bool SmoothFields(string path) => GetPrivateProfileIntW(SmoothFieldsSection, "enabled", 0, path) == 1;
 
     // True when the file changed. Throws IOException when it cannot be written.
-    public static bool SyncSmoothFields(string path, bool on)
+    public static unsafe bool SyncSmoothFields(string path, bool on)
     {
         var buffer = new char[16];
         var n = GetPrivateProfileStringW(SmoothFieldsSection, "enabled", "", buffer, (uint)buffer.Length, path);

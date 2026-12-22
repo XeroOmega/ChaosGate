@@ -197,6 +197,7 @@ internal unsafe struct NativeApi
     public delegate* unmanaged<NativePanelMove*, uint, uint, byte> UiPanelsSet;
     public delegate* unmanaged<NativePanel*, uint, uint> UiPanelsSeen;
     public delegate* unmanaged<NativeHudInfo*, uint, byte> HudLayoutInfo;
+    public delegate* unmanaged<byte, int, float, void> SmoothFieldsSet;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -323,9 +324,9 @@ internal struct Vec4
 internal static unsafe class Native
 {
 #if CHAOSGATE_EXT
-    public const uint ApiVersion = 33;
+    public const uint ApiVersion = 34;
 #else
-    public const uint ApiVersion = 32;
+    public const uint ApiVersion = 33;
 #endif
     public static NativeApi* Api;
     private static string? _clientVersion;
