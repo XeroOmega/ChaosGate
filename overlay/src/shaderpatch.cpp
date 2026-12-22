@@ -16,8 +16,6 @@ const std::vector<VkPatch>& VkList()
         std::vector<VkPatch> l;
         try {
             ultrawide::AddVkPatches(l);
-            // Last: it replaces the GS fragment shader whole, Ultrawide's scene remap included.
-            smoothfields::AddVkPatches(l);
         } catch (...) {
             l.clear();
         }
@@ -183,9 +181,10 @@ VkResult CreateVk(PFN_vkCreateShaderModule next, VkDevice device, const VkShader
     bool sized = false;
     for (const VkPatch& p : list)
         sized |= p.size == ci->codeSize;
-    if (!sized)
+    if (!sized && ci->codeSize != 3051 * 4 && ci->codeSize != 3093 * 4)
         return next(device, ci, alloc, out);
     const uint64_t hash = Fnv1a(ci->pCode, ci->codeSize);
+    const bool isSf = (ci->codeSize == 3051 * 4 && hash == 0xf1bf00fe4bc1d827ULL) || (ci->codeSize == 3093 * 4 && hash == 0xb7d1ee3639a6b34cULL);
 
     const VkPatch* applied[kMaxChain];
     size_t n = 0;
@@ -197,15 +196,16 @@ VkResult CreateVk(PFN_vkCreateShaderModule next, VkDevice device, const VkShader
         Log("shader patch: out of memory; original used");
         return next(device, ci, alloc, out);
     }
-    if (!n)
-        return next(device, ci, alloc, out);
+    if (!n) { VkResult r0 = next(device, ci, alloc, out); if (r0 == VK_SUCCESS && isSf) smoothfields::OnShaderModuleCreated(device, *out, ci->codeSize, hash); return r0; }
 
     VkShaderModuleCreateInfo patched = *ci;
     patched.pCode = code.data();
     patched.codeSize = code.size() * sizeof(uint32_t);
     const VkResult r = next(device, &patched, alloc, out);
     Report(applied, n, r == VK_SUCCESS, long(r));
-    return r == VK_SUCCESS ? r : next(device, ci, alloc, out);
+    VkResult fr = (r == VK_SUCCESS) ? r : next(device, ci, alloc, out);
+    if (fr == VK_SUCCESS && isSf) smoothfields::OnShaderModuleCreated(device, *out, ci->codeSize, hash);
+    return fr;
 }
 
 HRESULT CreateDx(CreatePipelineFn next, ID3D12Device2* device, const D3D12_PIPELINE_STATE_STREAM_DESC* desc, REFIID iid,

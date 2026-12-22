@@ -21,6 +21,7 @@
 #include "renderer.h"
 #include "texswap.h"
 #include "shaderpatch.h"
+#include "smoothfields.h"
 #include "hudlayout.h"
 #include "ultrawide.h"
 
@@ -38,7 +39,7 @@ template <typename T> void* Key(T handle) { return *reinterpret_cast<void**>(han
     X(CreateImageView) X(DestroyImageView) X(CreateFramebuffer) X(DestroyFramebuffer) \
     X(CreateRenderPass) X(DestroyRenderPass) X(CreateCommandPool) X(DestroyCommandPool) \
     X(AllocateCommandBuffers) X(ResetCommandBuffer) X(BeginCommandBuffer) X(EndCommandBuffer) \
-    X(CmdBeginRenderPass) X(CmdEndRenderPass) X(CmdSetViewport) X(CmdSetScissor) X(CreateShaderModule) \
+    X(CmdBeginRenderPass) X(CmdEndRenderPass) X(CmdSetViewport) X(CmdSetScissor) X(CreateShaderModule) X(DestroyShaderModule) X(CreateGraphicsPipelines) X(DestroyPipeline) X(CmdBindPipeline) \
     X(CreateFence) X(DestroyFence) X(WaitForFences) X(ResetFences) X(CreateSemaphore) X(DestroySemaphore) X(QueueWaitIdle)
 
 #define CG_DECLARE(name) PFN_vk##name name = nullptr;
@@ -920,6 +921,9 @@ VKAPI_ATTR void VKAPI_CALL CG_CmdSetScissor(VkCommandBuffer cmd, uint32_t first,
     d->CmdSetScissor(cmd, first, count, rects);
 }
 
+VKAPI_ATTR VkResult VKAPI_CALL CG_CreateGraphicsPipelines(VkDevice d, VkPipelineCache c, uint32_t n, const VkGraphicsPipelineCreateInfo* i, const VkAllocationCallbacks* a, VkPipeline* o) { auto* dev = FindDevice(Key(d)); if (!dev || !dev->CreateGraphicsPipelines) return VK_ERROR_INITIALIZATION_FAILED; VkResult res = dev->CreateGraphicsPipelines(d, c, n, i, a, o); if (res == VK_SUCCESS) cg::smoothfields::OnCreateGraphicsPipelines(d, dev->CreateShaderModule, dev->DestroyShaderModule, dev->CreateGraphicsPipelines, dev->DestroyPipeline, n, i, a, o); return res; }
+VKAPI_ATTR void VKAPI_CALL CG_DestroyPipeline(VkDevice d, VkPipeline p, const VkAllocationCallbacks* a) { auto* dev = FindDevice(Key(d)); if (!dev || !dev->DestroyPipeline) return; cg::smoothfields::OnDestroyPipeline(d, dev->DestroyPipeline, p); dev->DestroyPipeline(d, p, a); }
+VKAPI_ATTR void VKAPI_CALL CG_CmdBindPipeline(VkCommandBuffer cb, VkPipelineBindPoint bp, VkPipeline p) { auto* dev = RecordDevice(Key(cb)); if (!dev || !dev->CmdBindPipeline) return; if (bp == VK_PIPELINE_BIND_POINT_GRAPHICS) p = cg::smoothfields::ResolvePipeline(dev->device, dev->CreateShaderModule, dev->DestroyShaderModule, dev->CreateGraphicsPipelines, dev->DestroyPipeline, p); dev->CmdBindPipeline(cb, bp, p); }
 VKAPI_ATTR VkResult VKAPI_CALL CG_CreateShaderModule(VkDevice device, const VkShaderModuleCreateInfo* ci,
                                                     const VkAllocationCallbacks* alloc, VkShaderModule* out)
 {
@@ -953,9 +957,10 @@ PFN_vkVoidFunction DeviceHook(const char* name)
     CG_HOOK(CreateSwapchainKHR)
     CG_HOOK(DestroySwapchainKHR)
     CG_HOOK(QueuePresentKHR)
-    if (cg::shaderpatch::VkWanted()) {
-        CG_HOOK(CreateShaderModule)
-    }
+    CG_HOOK(CreateShaderModule)
+    CG_HOOK(CreateGraphicsPipelines)
+    CG_HOOK(DestroyPipeline)
+    CG_HOOK(CmdBindPipeline)
     if (cg::ultrawide::Enabled() || cg::hudlayout::Enabled()) {
         if (!cg::ultrawide::Enabled() && !strcmp(name, "vkCmdSetScissor"))
             cg::hudlayout::HooksInstalled();

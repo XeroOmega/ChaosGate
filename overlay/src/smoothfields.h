@@ -1,16 +1,30 @@
 #pragma once
-#include <vector>
+#include <cstddef>
+#include <cstdint>
+#include <vulkan/vulkan.h>
 
-#include "shaderpatch.h"
-
-// Smooth Fields: the game's copies of the frame at a small size (the blurred distance in fields) read the frame
-// averaged over each copy texel instead of at one spot, so they stop shimmering and blocking around near objects.
-// Replaces the GS fragment shader on Vulkan. Turned on by overlay.ini [smoothfields] enabled=1, read once at start.
 namespace cg::smoothfields {
 
 bool Enabled();
+void SetSettings(bool enabled, int taps, float softness);
+void ReadIniSettings();
 
-// After Fragment Ultrawide's patches: the replacement carries its scene remap itself.
-void AddVkPatches(std::vector<shaderpatch::VkPatch>& list);
+// Called from shaderpatch::CreateVk after the stock VkShaderModule is created.
+void OnShaderModuleCreated(VkDevice device, VkShaderModule mod, size_t codeSize, uint64_t hash);
+
+// Vulkan pipeline hooks: keep stock pipeline alongside smoothed pipeline and swap at draw time.
+void OnCreateGraphicsPipelines(VkDevice device, PFN_vkCreateShaderModule createModule,
+                               PFN_vkDestroyShaderModule destroyModule,
+                               PFN_vkCreateGraphicsPipelines createPipelines,
+                               PFN_vkDestroyPipeline destroyPipeline,
+                               uint32_t count, const VkGraphicsPipelineCreateInfo* infos,
+                               const VkAllocationCallbacks* alloc, const VkPipeline* pipelines);
+VkPipeline ResolvePipeline(VkDevice device, PFN_vkCreateShaderModule createModule,
+                           PFN_vkDestroyShaderModule destroyModule,
+                           PFN_vkCreateGraphicsPipelines createPipelines,
+                           PFN_vkDestroyPipeline destroyPipeline,
+                           VkPipeline stockPipeline);
+void OnDestroyPipeline(VkDevice device, PFN_vkDestroyPipeline destroyPipeline, VkPipeline pipeline);
+void OnDeviceDestroyed(VkDevice device, PFN_vkDestroyPipeline destroyPipeline);
 
 } // namespace cg::smoothfields
